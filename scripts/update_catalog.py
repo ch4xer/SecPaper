@@ -6,11 +6,12 @@ import json
 import re
 import sys
 import time
+import unicodedata
 from http.client import IncompleteRead, RemoteDisconnected
 from datetime import date, datetime, timezone
 from pathlib import Path
 from urllib.error import HTTPError, URLError
-from urllib.parse import urlencode, urlparse
+from urllib.parse import urlencode, urljoin, urlparse
 from urllib.request import Request, urlopen
 
 
@@ -80,16 +81,24 @@ def normalize_hit(code, hit, first_year, last_year):
             "authors": authors, "url": url, "link_type": link_type}
 
 
-def fetch_json(url):
+def fetch_bytes(url, attempts=3, timeout=30):
     request = Request(url, headers={"User-Agent": "SecPaper/1.0 (academic paper index)"})
-    for attempt in range(3):
+    for attempt in range(attempts):
         try:
-            with urlopen(request, timeout=30) as response:
-                return json.load(response)
+            with urlopen(request, timeout=timeout) as response:
+                return response.read()
         except (HTTPError, URLError, TimeoutError, IncompleteRead, RemoteDisconnected) as error:
-            if attempt == 2 or isinstance(error, HTTPError) and error.code not in (429, 500, 502, 503, 504):
+            if attempt == attempts - 1 or isinstance(error, HTTPError) and error.code not in (429, 500, 502, 503, 504):
                 raise
             time.sleep(2 ** attempt)
+
+
+def fetch_json(url):
+    return json.loads(fetch_bytes(url))
+
+
+def fetch_text(url):
+    return fetch_bytes(url, attempts=1, timeout=12).decode("utf-8", "replace")
 
 
 def fetch_venue(code, first_year, last_year):
@@ -141,10 +150,13 @@ def decode_abstract(index):
     return " ".join(word for _, word in words)
 
 
+def plain_text(fragment):
+    return " ".join(html.unescape(re.sub(r"<[^>]+>", " ", fragment)).split())
+
+
 def collect_abstracts(papers, cached, get_json=fetch_json):
     abstracts = {paper["id"]: cached[paper["id"]] for paper in papers
                  if isinstance(cached.get(paper["id"]), str) and cached[paper["id"]]}
-    # shortcut: Official links without a DOI remain unmatched; add verified title matching if broader coverage is needed.
     by_doi = {paper["url"].removeprefix("https://doi.org/").lower(): paper["id"]
               for paper in papers if paper["id"] not in abstracts
               and paper["url"].startswith("https://doi.org/")}
@@ -167,6 +179,96 @@ def collect_abstracts(papers, cached, get_json=fetch_json):
     return abstracts
 
 
+def collect_usenix_abstracts(papers, abstracts, get_text=fetch_text):
+    missing = [paper for paper in papers if paper["venue"] == "uss" and paper["id"] not in abstracts]
+    for number, year in enumerate(sorted({paper["year"] for paper in missing})):
+        if number:
+            time.sleep(10)  # USENIX requests a 10-second crawl delay.
+        url = f"https://www.usenix.org/conference/usenixsecurity{year % 100:02d}/technical-sessions"
+        try:
+            page = get_text(url)
+        except (HTTPError, URLError, TimeoutError, IncompleteRead, RemoteDisconnected) as error:
+            print(f"USENIX abstract page skipped: {error}", file=sys.stderr)
+            continue
+        by_url = {}
+        for article in re.finditer(r'<article\b[^>]*class="[^"]*\bview-mode-schedule\b[^"]*"[^>]*>(.*?)</article>',
+                                   page, re.DOTALL):
+            block = article.group(1)
+            link = re.search(r'<h2[^>]*>\s*<a href="([^"]+)"', block, re.DOTALL)
+            description = re.search(r'<div class="[^"]*field-name-field-paper-description-long[^"]*"[^>]*>(.*?)</div>',
+                                    block, re.DOTALL)
+            if link and description:
+                by_url[urljoin("https://www.usenix.org", html.unescape(link.group(1))).rstrip("/")] = plain_text(description.group(1))
+        for paper in missing:
+            if paper["year"] == year and by_url.get(paper["url"].rstrip("/")):
+                abstracts[paper["id"]] = by_url[paper["url"].rstrip("/")]
+    return abstracts
+
+
+def parse_ndss_detail(page):
+    match = re.search(r'<div class="paper-data"[^>]*>(.*?)</div>', page, re.DOTALL)
+    if match:
+        body = match.group(1).split("</strong></p>", 1)
+        return plain_text(body[1]) if len(body) == 2 else None
+    match = re.search(r'<h2[^>]*>\s*Abstract:\s*</h2>(.*?)(?:</section>|<h2)', page, re.DOTALL | re.IGNORECASE)
+    return plain_text(match.group(1)) if match else None
+
+
+def title_key(title):
+    return " ".join(re.findall(r"\w+", unicodedata.normalize("NFKC", html.unescape(title)).casefold()))
+
+
+def collect_ndss_abstracts(papers, abstracts, get_json=fetch_json, get_text=fetch_text):
+    # shortcut: Length bounds reject obvious metadata fragments; revisit if genuine abstracts fall outside them.
+    for paper in papers:
+        if paper["venue"] == "ndss" and paper["id"] in abstracts and not 200 <= len(abstracts[paper["id"]]) <= 3000:
+            del abstracts[paper["id"]]
+    missing = [paper for paper in papers if paper["venue"] == "ndss" and paper["id"] not in abstracts]
+    if not missing:
+        return abstracts
+    by_title = {}
+    for paper in missing:
+        by_title.setdefault((paper["year"], title_key(paper["title"])), []).append(paper["id"])
+    candidates = {}
+    first_year = min(paper["year"] for paper in missing)
+    last_year = max(paper["year"] for paper in missing)
+    for page in range(1, 101):
+        url = "https://api.openalex.org/works?" + urlencode({
+            "filter": f"locations.source.id:S4306420590,publication_year:{first_year}-{last_year}",
+            "page": page, "per_page": 100,
+            "select": "display_name,publication_year,abstract_inverted_index"})
+        try:
+            works = get_json(url)["results"]
+        except (HTTPError, URLError, TimeoutError, IncompleteRead, RemoteDisconnected, ValueError, KeyError) as error:
+            print(f"NDSS abstract page skipped: {error}", file=sys.stderr)
+            break
+        for work in works:
+            key = (work.get("publication_year"), title_key(work.get("display_name") or ""))
+            abstract = decode_abstract(work.get("abstract_inverted_index"))
+            if key in by_title and abstract and 200 <= len(abstract) <= 3000:
+                candidates.setdefault(key, set()).add(abstract)
+        if len(works) < 100:
+            break
+    for key, values in candidates.items():
+        if len(by_title[key]) == len(values) == 1:
+            abstracts[by_title[key][0]] = next(iter(values))
+    remaining = [paper for paper in missing if paper["id"] not in abstracts
+                 and urlparse(paper.get("url", "")).hostname == "www.ndss-symposium.org"]
+    if len(remaining) > 100:
+        print(f"NDSS detail fallback skipped for {len(remaining)} papers", file=sys.stderr)
+        return abstracts
+    for paper in remaining:
+        time.sleep(1)
+        try:
+            abstract = parse_ndss_detail(get_text(paper["url"]))
+        except (HTTPError, URLError, TimeoutError, IncompleteRead, RemoteDisconnected) as error:
+            print(f"NDSS detail skipped: {error}", file=sys.stderr)
+            continue
+        if abstract and 200 <= len(abstract) <= 3000:
+            abstracts[paper["id"]] = abstract
+    return abstracts
+
+
 def main():
     current_year = date.today().year
     venue_hits = {}
@@ -181,6 +283,8 @@ def main():
     abstract_path = path.with_name("abstracts.json")
     cached = json.loads(abstract_path.read_text(encoding="utf-8")) if abstract_path.exists() else {}
     abstracts = collect_abstracts(catalog["papers"], cached)
+    abstracts = collect_usenix_abstracts(catalog["papers"], abstracts)
+    abstracts = collect_ndss_abstracts(catalog["papers"], abstracts)
     temporary = path.with_suffix(".tmp")
     temporary.write_text(json.dumps(catalog, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
     temporary.replace(path)

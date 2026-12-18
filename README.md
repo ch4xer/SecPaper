@@ -1,6 +1,6 @@
 # SecPaper
 
-七个网络安全会议近十年主会论文的静态索引，采用 [StyleKit editorial](https://www.stylekit.top/api/design/editorial/design.md?locale=zh) 风格。论文元数据来自 [DBLP](https://dblp.org/)；每条记录优先链接到会议官方详情页，否则使用出版商、DOI 或 DBLP 页面。摘要按 DOI 从 [OpenAlex](https://openalex.org/) 匹配，缺失时显示“暂无摘要”。
+七个网络安全会议近十年主会论文的静态索引，采用 [StyleKit editorial](https://www.stylekit.top/api/design/editorial/design.md?locale=zh) 风格。论文元数据来自 [DBLP](https://dblp.org/)；每条记录优先链接到会议官方详情页，否则使用出版商、DOI 或 DBLP 页面。摘要优先按 DOI 从 [OpenAlex](https://openalex.org/) 匹配；USENIX Security 从会议官网按详情页链接匹配，NDSS 按 OpenAlex 会议来源、标题和年份匹配并用官网详情页补缺。无法确认时显示“暂无摘要”。
 
 ## 本地运行
 
