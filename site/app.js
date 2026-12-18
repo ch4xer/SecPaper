@@ -41,14 +41,7 @@ function paperRow(paper) {
   authors.textContent = paper.authors.length ? paper.authors.join(', ') : '作者信息暂缺';
   body.append(heading, authors);
 
-  const link = document.createElement('a');
-  link.className = 'paper-link';
-  link.href = paper.url;
-  link.target = '_blank';
-  link.rel = 'noopener noreferrer';
-  link.textContent = paper.link_type === 'official' ? '官方详情 ↗' : paper.link_type === 'publisher' ? '论文详情 ↗' : 'DBLP 详情 ↗';
-  link.setAttribute('aria-label', `${link.textContent}：${paper.title}`);
-  row.append(meta, body, link);
+  row.append(meta, body);
   return row;
 }
 
