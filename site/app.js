@@ -8,6 +8,20 @@ const resultCount = document.querySelector('#result-count');
 const updatedAt = document.querySelector('#updated-at');
 let catalog;
 let visible = 40;
+let abstractsPromise;
+
+function loadAbstracts() {
+  if (!abstractsPromise) {
+    abstractsPromise = fetch('./abstracts.json').then(response => {
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      return response.json();
+    }).catch(error => {
+      abstractsPromise = undefined;
+      throw error;
+    });
+  }
+  return abstractsPromise;
+}
 
 function option(value, label) {
   const item = document.createElement('option');
@@ -39,7 +53,26 @@ function paperRow(paper) {
   const authors = document.createElement('p');
   authors.className = 'paper-authors';
   authors.textContent = paper.authors.length ? paper.authors.join(', ') : '作者信息暂缺';
-  body.append(heading, authors);
+  const disclosure = document.createElement('details');
+  disclosure.className = 'paper-abstract';
+  const toggle = document.createElement('summary');
+  toggle.textContent = '展开摘要';
+  const abstract = document.createElement('p');
+  abstract.className = 'paper-abstract-text';
+  disclosure.append(toggle, abstract);
+  disclosure.addEventListener('toggle', async () => {
+    toggle.textContent = disclosure.open ? '收起摘要' : '展开摘要';
+    if (!disclosure.open) return;
+    abstract.textContent = '正在加载摘要…';
+    try {
+      const abstracts = await loadAbstracts();
+      abstract.textContent = abstracts[paper.id] || '暂无摘要';
+    } catch (error) {
+      abstract.textContent = '摘要加载失败，请稍后重试。';
+      console.error('Abstracts load failed', error);
+    }
+  });
+  body.append(heading, authors, disclosure);
 
   row.append(meta, body);
   return row;

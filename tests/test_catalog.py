@@ -1,6 +1,9 @@
 import unittest
+from http.client import IncompleteRead
+from io import BytesIO
+from unittest.mock import patch
 
-from scripts.update_catalog import normalize_hit, build_catalog
+from scripts.update_catalog import normalize_hit, build_catalog, decode_abstract, collect_abstracts, fetch_json
 
 
 class CatalogTests(unittest.TestCase):
@@ -42,6 +45,45 @@ class CatalogTests(unittest.TestCase):
         catalog = build_catalog({"raid": [hit, hit]}, 2026)
         self.assertEqual(len(catalog["papers"]), 1)
         self.assertEqual(catalog["years"], [2026, 2025, 2024, 2023, 2022, 2021, 2020, 2019, 2018, 2017])
+
+    def test_abstracts_match_doi_and_keep_cached_values(self):
+        papers = [
+            {"id": "cached", "url": "https://doi.org/10.1/cached"},
+            {"id": "matched", "url": "https://doi.org/10.1/matched"},
+            {"id": "missing", "url": "https://doi.org/10.1/missing"},
+            {"id": "official", "url": "https://www.usenix.org/example"},
+        ]
+        calls = []
+
+        def fake_fetch(url):
+            calls.append(url)
+            return {"results": [
+                {"doi": "https://doi.org/10.1/matched", "abstract_inverted_index": {"A": [0], "summary": [1]}},
+                {"doi": "https://doi.org/10.1/unrelated", "abstract_inverted_index": {"Wrong": [0]}},
+            ]}
+
+        abstracts = collect_abstracts(papers, {"cached": "Saved abstract"}, fake_fetch)
+        self.assertEqual(abstracts, {"cached": "Saved abstract", "matched": "A summary"})
+        self.assertEqual(len(calls), 1)
+        self.assertNotIn("10.1/cached", calls[0])
+
+    def test_invalid_abstract_index_is_ignored(self):
+        self.assertIsNone(decode_abstract({"Gap": [1]}))
+        self.assertIsNone(decode_abstract({"Duplicate": [0], "Word": [0]}))
+
+    def test_cached_abstract_survives_openalex_failure(self):
+        def unavailable(_url):
+            raise TimeoutError("unavailable")
+
+        papers = [{"id": "cached", "url": "https://doi.org/10.1/cached"},
+                  {"id": "new", "url": "https://doi.org/10.1/new"}]
+        self.assertEqual(collect_abstracts(papers, {"cached": "Saved abstract"}, unavailable),
+                         {"cached": "Saved abstract"})
+
+    def test_retries_incomplete_http_response(self):
+        with patch("scripts.update_catalog.urlopen", side_effect=[IncompleteRead(b"partial"), BytesIO(b'{"ok": true}')]), \
+             patch("scripts.update_catalog.time.sleep"):
+            self.assertEqual(fetch_json("https://example.org/data"), {"ok": True})
 
 
 if __name__ == "__main__":

@@ -6,6 +6,7 @@ import json
 import re
 import sys
 import time
+from http.client import IncompleteRead, RemoteDisconnected
 from datetime import date, datetime, timezone
 from pathlib import Path
 from urllib.error import HTTPError, URLError
@@ -85,7 +86,7 @@ def fetch_json(url):
         try:
             with urlopen(request, timeout=30) as response:
                 return json.load(response)
-        except (HTTPError, URLError, TimeoutError) as error:
+        except (HTTPError, URLError, TimeoutError, IncompleteRead, RemoteDisconnected) as error:
             if attempt == 2 or isinstance(error, HTTPError) and error.code not in (429, 500, 502, 503, 504):
                 raise
             time.sleep(2 ** attempt)
@@ -123,6 +124,49 @@ def build_catalog(venue_hits, current_year):
             "papers": sorted(papers.values(), key=lambda p: (-p["year"], p["venue"], p["title"].lower()))}
 
 
+def decode_abstract(index):
+    if not isinstance(index, dict) or not index:
+        return None
+    words = []
+    for word, positions in index.items():
+        if not isinstance(word, str) or not isinstance(positions, list):
+            return None
+        for position in positions:
+            if not isinstance(position, int) or position < 0:
+                return None
+            words.append((position, word))
+    words.sort()
+    if any(position != number for number, (position, _) in enumerate(words)):
+        return None
+    return " ".join(word for _, word in words)
+
+
+def collect_abstracts(papers, cached, get_json=fetch_json):
+    abstracts = {paper["id"]: cached[paper["id"]] for paper in papers
+                 if isinstance(cached.get(paper["id"]), str) and cached[paper["id"]]}
+    # shortcut: Official links without a DOI remain unmatched; add verified title matching if broader coverage is needed.
+    by_doi = {paper["url"].removeprefix("https://doi.org/").lower(): paper["id"]
+              for paper in papers if paper["id"] not in abstracts
+              and paper["url"].startswith("https://doi.org/")}
+    dois = list(by_doi)
+    for offset in range(0, len(dois), 50):
+        batch = dois[offset:offset + 50]
+        url = "https://api.openalex.org/works?" + urlencode({
+            "filter": "doi:" + "|".join(batch), "per_page": 50,
+            "select": "doi,abstract_inverted_index"})
+        try:
+            works = get_json(url)["results"]
+        except (HTTPError, URLError, TimeoutError, IncompleteRead, RemoteDisconnected, ValueError, KeyError) as error:
+            print(f"OpenAlex abstract batch skipped: {error}", file=sys.stderr)
+            continue
+        for work in works:
+            doi = (work.get("doi") or "").removeprefix("https://doi.org/").lower()
+            abstract = decode_abstract(work.get("abstract_inverted_index"))
+            if doi in by_doi and abstract:
+                abstracts[by_doi[doi]] = abstract
+    return abstracts
+
+
 def main():
     current_year = date.today().year
     venue_hits = {}
@@ -134,10 +178,17 @@ def main():
     catalog = build_catalog(venue_hits, current_year)
     path = Path(__file__).resolve().parents[1] / "site" / "data.json"
     path.parent.mkdir(parents=True, exist_ok=True)
+    abstract_path = path.with_name("abstracts.json")
+    cached = json.loads(abstract_path.read_text(encoding="utf-8")) if abstract_path.exists() else {}
+    abstracts = collect_abstracts(catalog["papers"], cached)
     temporary = path.with_suffix(".tmp")
     temporary.write_text(json.dumps(catalog, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
     temporary.replace(path)
+    temporary = abstract_path.with_suffix(".tmp")
+    temporary.write_text(json.dumps(abstracts, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+    temporary.replace(abstract_path)
     print(f"Wrote {len(catalog['papers'])} papers to {path}", file=sys.stderr)
+    print(f"Wrote {len(abstracts)} abstracts to {abstract_path}", file=sys.stderr)
 
 
 if __name__ == "__main__":
