@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f9f8f6">
+  <meta name="description" content="七个网络安全会议近十年的主会论文索引，每日更新。">
+  <title>SecPaper — 网络安全论文索引</title>
+  <link rel="stylesheet" href="./style.css">
+  <script src="./app.js" defer></script>
+</head>
+<body>
+  <div class="page-shell">
+    <header class="masthead" aria-label="站点导航">
+      <a class="wordmark" href="#top" aria-label="SecPaper 返回顶部">SecPaper<span class="wordmark-dot">.</span></a>
+      <div class="masthead-meta"><span>SECURITY RESEARCH INDEX</span><span>EST. 2026</span></div>
+      <a class="top-link" href="#archive">浏览论文 <span aria-hidden="true">↗</span></a>
+    </header>
+
+    <main id="top">
+      <section class="hero" aria-labelledby="hero-title">
+        <div class="section-label"><span class="label-rule" aria-hidden="true"></span> AN OPEN RESEARCH ARCHIVE</div>
+        <div class="hero-grid">
+          <div class="hero-main">
+            <h1 id="hero-title">安全研究，<br><em>逐篇可寻。</em></h1>
+            <p class="hero-description">将七个网络安全会议的正式论文，按年份与主题脉络汇集于一处。找到值得读的研究，从这里开始。</p>
+            <a class="primary-link" href="#archive">探索论文索引 <span aria-hidden="true">↗</span></a>
+          </div>
+          <div class="hero-aside" aria-label="索引概览">
+            <div class="issue-mark">01 <span>/ RESEARCH EDITION</span></div>
+            <p class="aside-title">七个会议。<br>十年研究。<br>持续更新。</p>
+            <div class="hero-stats">
+              <div><strong id="paper-count">—</strong><span>INDEXED PAPERS</span></div>
+              <div><strong>07</strong><span>CONFERENCES</span></div>
+            </div>
+          </div>
+        </div>
+        <div class="hero-bottom"><span>CCS&nbsp; / &nbsp;USENIX SECURITY&nbsp; / &nbsp;IEEE S&amp;P&nbsp; / &nbsp;NDSS&nbsp; / &nbsp;DSN&nbsp; / &nbsp;ACSAC&nbsp; / &nbsp;RAID</span><span>SCROLL TO EXPLORE ↓</span></div>
+      </section>
+
+      <section class="archive" id="archive" aria-labelledby="archive-title">
+        <div class="archive-heading">
+          <div><div class="section-label"><span class="label-rule" aria-hidden="true"></span> THE ARCHIVE</div><h2 id="archive-title">论文索引<span class="heading-period">.</span></h2></div>
+          <p>以会议和年份为线索，检索近十年网络安全研究。每篇论文均可前往来源详情页。</p>
+        </div>
+
+        <div class="filters" role="search" aria-label="筛选论文">
+          <label class="filter-field search-field"><span>SEARCH / 搜索</span><input id="search" type="search" placeholder="输入标题或作者…" autocomplete="off"></label>
+          <label class="filter-field"><span>CONFERENCE / 会议</span><select id="venue"><option value="">全部会议</option></select></label>
+          <label class="filter-field year-field"><span>YEAR / 年份</span><select id="year"><option value="">全部年份</option></select></label>
+        </div>
+
+        <div class="result-heading"><span id="result-count" aria-live="polite">正在载入论文…</span><span id="updated-at"></span></div>
+        <div id="status" class="status" role="status" hidden></div>
+        <ol id="papers" class="paper-list" aria-label="论文列表"></ol>
+        <button id="show-more" class="show-more" type="button" hidden>继续浏览 <span aria-hidden="true">↓</span></button>
+      </section>
+    </main>
+
+    <footer class="footer">
+      <div class="footer-top"><span class="footer-mark">SecPaper<span>.</span></span><p>为好奇心留一份索引。<br>论文元数据来自 <a href="https://dblp.org/" target="_blank" rel="noopener noreferrer">DBLP</a>。</p></div>
+      <div class="footer-bottom"><span>NETWORK SECURITY RESEARCH / OPEN INDEX</span><a href="#top">回到顶部 ↑</a></div>
+    </footer>
+  </div>
+</body>
+</html>
